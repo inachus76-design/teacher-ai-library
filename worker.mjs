@@ -82,16 +82,41 @@ async function api(request, env, url) {
   if (!section && request.method === 'GET') {
     const owner = await db.prepare('SELECT id FROM teachers WHERE id=?').bind(id).first();
     if (!owner) return json({},404);
-    const {results} = await db.prepare('SELECT section,payload FROM library WHERE teacher_id=?').bind(id).all();
-    return json(Object.fromEntries(results.map(row => [row.section,JSON.parse(row.payload)])));
+    const {results} = await db.prepare('SELECT section,payload FROM library WHERE teacher_id=? ORDER BY section').bind(id).all();
+    const state = Object.fromEntries(results.filter(row => sections.has(row.section)).map(row => [row.section,JSON.parse(row.payload)]));
+    if (state.attachments?.chunked === true) {
+      state.attachments = JSON.parse(results.filter(row => row.section.startsWith('attachment-chunk:')).map(row => row.payload).join(''));
+    }
+    return json(state);
   }
   if (sections.has(section) && request.method === 'PUT') {
     if (admin?.teacher_id !== id) return json({},403);
-    if (Number(request.headers.get('Content-Length')) > 900000) return json({},413);
+    const maxPayload = section === 'attachments' ? 30 * 1024 * 1024 : 900000;
+    if (Number(request.headers.get('Content-Length')) > maxPayload) return json({},413);
     const payload = await request.text();
-    if (encode(payload).length > 900000) return json({},413);
+    if (encode(payload).length > maxPayload) return json({},413);
     const data = JSON.parse(payload);
     if (!data || typeof data !== 'object' || Array.isArray(data) !== (section === 'categories')) return json({},400);
+    if (section === 'attachments') {
+      let totalSize = 0;
+      for (const files of Object.values(data)) {
+        if (!Array.isArray(files)) return json({},400);
+        for (const file of files) {
+          if (typeof file?.data !== 'string' || typeof file.name !== 'string' || (file.data.length % 4 !== 0 || /[^A-Za-z0-9+/=]/.test(file.data) || /=/.test(file.data.slice(0,-2)))) return json({},400);
+          const size = file.data.length * 3 / 4 - (file.data.endsWith('==') ? 2 : file.data.endsWith('=') ? 1 : 0);
+          if (size > 10 * 1024 * 1024) return json({},413);
+          totalSize += size;
+        }
+      }
+      if (totalSize > 20 * 1024 * 1024) return json({},413);
+      const statements = [db.prepare("DELETE FROM library WHERE teacher_id=? AND section LIKE 'attachment-chunk:%'").bind(id)];
+      for (let offset = 0; offset < payload.length; offset += 400000) {
+        statements.push(db.prepare('INSERT INTO library VALUES (?,?,?)').bind(id,'attachment-chunk:' + String(offset / 400000).padStart(4,'0'),payload.slice(offset,offset+400000)));
+      }
+      statements.push(db.prepare('INSERT INTO library VALUES (?,?,?) ON CONFLICT(teacher_id,section) DO UPDATE SET payload=excluded.payload').bind(id,section,JSON.stringify({chunked:true})));
+      await db.batch(statements);
+      return json({});
+    }
     await db.prepare('INSERT INTO library VALUES (?,?,?) ON CONFLICT(teacher_id,section) DO UPDATE SET payload=excluded.payload')
       .bind(id,section,payload).run();
     return json({});
