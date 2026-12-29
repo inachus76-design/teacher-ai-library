@@ -51,6 +51,9 @@
 <input id="resourceTitle" required maxlength="100">
 <label for="resourceDescription">짧은 설명</label>
 <input id="resourceDescription" required maxlength="300">
+<label for="resourceFolder">Google Drive 공유폴더 링크</label>
+<input id="resourceFolder" type="url" placeholder="https://drive.google.com/drive/folders/…">
+<p class="muted">공유폴더에 접근할 수 있는 사람은 Google Drive의 공유 설정에 따릅니다.</p>
 <label for="resourceBody">본문</label>
 <textarea id="resourceBody" required></textarea>
 <button class="primary">자료 저장</button>
@@ -58,7 +61,7 @@
 </form>
 <section class="attachments" aria-label="첨부파일 관리">
 <h3>첨부파일 관리</h3>
-<p class="muted">위에서 선택한 자료에 파일을 추가합니다. 첨부파일은 이 브라우저에 저장됩니다.</p>
+<p class="muted">위에서 선택한 자료에 파일을 추가합니다. 파일당 최대 10MB, 자료실 전체 20MB까지 첨부할 수 있습니다. 배포 사이트에서는 계정에 저장됩니다.</p>
 <div id="attachmentEditor"></div>
 <label for="attachmentUpload">추가할 파일</label>
 <input id="attachmentUpload" type="file" multiple>
@@ -127,7 +130,7 @@ async function save(message){try{await storeSection("categories",key,groups);sto
 function renderMenus(){const nav=$('menus');nav.replaceChildren();function menu(x,box){const b=button(x.name,()=>{selected=x.id;$('search').value='';render();Array.from(nav.querySelectorAll('button')).find(n=>n.dataset.id===selected)?.focus();});b.dataset.id=x.id;b.setAttribute('aria-pressed',String(selected===x.id&&!$('search').value.trim()));box.append(b);}
 for(const g of groups){const wrap=el('div',undefined,'group'),row=el('div',undefined,'row');wrap.append(el('h3',g.name),row);for(const x of g.items)menu(x,row);if(!g.items.length)row.append(el('p','소분류를 추가해 보세요.','muted'));nav.append(wrap);}
 if(missing().length){const box=el('div',undefined,'group row');menu({id:'unfiled',name:'미분류'},box);nav.append(box);}}
-function render(){syncResourceChoices();renderMenus();const terms=$('search').value.trim().toLowerCase().split(/\s+/).filter(Boolean),cards=$('cards');cards.replaceChildren();$('status').textContent='';const ids=terms.length?entries.map((_,i)=>'sample-'+i):selected==='unfiled'?missing():[selected];$('resultsTitle').textContent=terms.length?'검색 결과':(all().find(x=>x.id===selected)?.name||'미분류')+' 자료';for(const id of ids){const index=Number(id.match(/^sample-(\d+)$/)?.[1]);const entry=getResource(index);if(!entry)continue;const [topic,title,description,guide,body]=entry,g=groups.find(g=>g.items.some(x=>x.id===id)),category=g?.items.find(x=>x.id===id)?.name||'미분류';if(!terms.every(t=>[topic,title,description,body,category,g?.name].join(' ').toLowerCase().includes(t)))continue;const article=el('article'),details=el('details'),label=guide?'안내':'프롬프트',summary=el('summary',label+' 보기');details.append(summary,el('pre',body));details.addEventListener('toggle',()=>summary.textContent=label+(details.open?' 접기':' 보기'));const actions=el('div',undefined,'row'),link=el('a','자료 받기','action');link.href='data:text/plain;charset=utf-8,'+encodeURIComponent('\uFEFF'+title+'\n\n'+body);link.download=title+'.txt';actions.append(button('프롬프트 복사',()=>copy(body,article),'primary'),link);article.append(el('span',resourceEdits[index]?.badge || '연수 자료','badge'),el('h3',title),el('p',description),details,actions);showAttachments(article,index);cards.append(article);}if(!cards.children.length)cards.append(el('p',terms.length?'일치하는 자료가 없습니다. 다른 키워드로 검색해 보세요.':'이 분류에 등록된 자료가 없습니다.'));}
+function render(){syncResourceChoices();renderMenus();const terms=$('search').value.trim().toLowerCase().split(/\s+/).filter(Boolean),cards=$('cards');cards.replaceChildren();$('status').textContent='';const ids=terms.length?entries.map((_,i)=>'sample-'+i):selected==='unfiled'?missing():[selected];$('resultsTitle').textContent=terms.length?'검색 결과':(all().find(x=>x.id===selected)?.name||'미분류')+' 자료';for(const id of ids){const index=Number(id.match(/^sample-(\d+)$/)?.[1]);const entry=getResource(index);if(!entry)continue;const [topic,title,description,guide,body]=entry,g=groups.find(g=>g.items.some(x=>x.id===id)),category=g?.items.find(x=>x.id===id)?.name||'미분류';if(!terms.every(t=>[topic,title,description,body,category,g?.name].join(' ').toLowerCase().includes(t)))continue;const article=el('article'),details=el('details'),label=guide?'안내':'프롬프트',summary=el('summary',label+' 보기');details.append(summary,el('pre',body));details.addEventListener('toggle',()=>summary.textContent=label+(details.open?' 접기':' 보기'));const actions=el('div',undefined,'row'),link=el('a','자료 받기','action');link.href='data:text/plain;charset=utf-8,'+encodeURIComponent('\uFEFF'+title+'\n\n'+body);link.download=title+'.txt';actions.append(button('프롬프트 복사',()=>copy(body,article),'primary'),link);article.append(el('span',resourceEdits[index]?.badge || '연수 자료','badge'),el('h3',title),el('p',description),details,actions);showFolderLink(article,index);showAttachments(article,index);cards.append(article);}if(!cards.children.length)cards.append(el('p',terms.length?'일치하는 자료가 없습니다. 다른 키워드로 검색해 보세요.':'이 분류에 등록된 자료가 없습니다.'));}
 async function copy(body,article){try{await navigator.clipboard.writeText(body);$('status').textContent='본문을 복사했습니다.';return;}catch{}const area=article.querySelector('textarea')||el('textarea',undefined,'copy-fallback');area.value=body;area.readOnly=true;area.setAttribute('aria-label','복사할 본문');article.append(area);const previous=document.activeElement;area.select();let ok=false;try{ok=document.execCommand('copy');}catch{}if(ok){area.remove();previous?.focus();}else{area.focus();area.select();}$('status').textContent=ok?'본문을 복사했습니다.':'자동 복사가 제한되어 본문을 선택했습니다. 기기의 복사 기능을 사용해 주세요.';}
 function field(value,label,action,onSubmit){const form=el('form',undefined,'row'),input=el('input');input.value=value;input.placeholder=label;input.setAttribute('aria-label',label);input.required=true;input.maxLength=40;input.addEventListener('input',()=>input.setCustomValidity(''));form.append(input,el('button',action));form.addEventListener('submit',e=>{e.preventDefault();const name=input.value.trim();if(!name){input.setCustomValidity('이름을 입력해 주세요.');input.reportValidity();return;}onSubmit(name);});return form;}
 function edit(){const editor=$('editor');editor.replaceChildren();for(const g of groups){const box=el('div',undefined,'editor');const parent=field(g.name,'대분류 이름 수정','이름 저장',name=>{g.name=name;save('대분류 이름을 저장했습니다.');});parent.append(button('대분류 삭제',()=>{if(confirm('‘'+g.name+'’ 대분류와 그 아래 소분류를 삭제할까요?')){groups=groups.filter(x=>x!==g);save('대분류를 삭제했습니다.');}},'danger'));box.append(parent);for(const x of g.items){const f=field(x.name,'소분류 이름 수정','이름 저장',name=>{x.name=name;save('소분류 이름을 저장했습니다.');});f.classList.add('child');f.append(button('소분류 삭제',()=>{if(confirm('‘'+x.name+'’ 소분류를 삭제할까요?')){g.items=g.items.filter(y=>y!==x);save('소분류를 삭제했습니다.');}},'danger'));box.append(f);}box.append(field('','새 소분류 이름','소분류 추가',name=>{g.items.push({id:uid(),name});save('소분류를 추가했습니다.');}));editor.append(box);}}
@@ -150,6 +153,7 @@ syncResourceChoices();
 function loadResourceForm() {
   const [, title, description, , body] = getResource(Number(resourceChoice.value));
   $('resourceBadge').value = resourceEdits[resourceChoice.value]?.badge || '연수 자료';
+  $('resourceFolder').value = resourceEdits[resourceChoice.value]?.folder || '';
   $('resourceTitle').value = title;
   $('resourceDescription').value = description;
   $('resourceBody').value = body;
@@ -166,7 +170,12 @@ $('resourceForm').addEventListener('submit', async event => {
     return;
   }
   const badge = $('resourceBadge').value.trim() || '연수 자료';
-  const next = { ...resourceEdits, [resourceChoice.value]: { title, description, body, badge } };
+  const folder = $('resourceFolder').value.trim();
+  if (folder && !validFolder(folder)) {
+    $('resourceStatus').textContent = 'Google Drive의 https://drive.google.com/drive/folders/ 형식 공유폴더 링크를 입력해 주세요.';
+    return;
+  }
+  const next = { ...resourceEdits, [resourceChoice.value]: { title, description, body, badge, folder } };
   try {
     await storeSection("resources", resourceKey, next);
   } catch {
@@ -185,6 +194,23 @@ try {
   attachments = JSON.parse(localStorage.getItem(attachmentKey)) || {};
 } catch {}
 
+function validFolder(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && url.hostname === 'drive.google.com' && !url.username && !url.password && !url.port && /^\/drive\/(?:u\/\d+\/)?folders\/[A-Za-z0-9_-]+\/?$/.test(url.pathname);
+  } catch { return false; }
+}
+function showFolderLink(card,index) {
+  const folder = resourceEdits[index]?.folder;
+  if (!folder || !validFolder(folder)) return;
+  const link = el('a','공유폴더 열기 ↗','action');
+  link.href = folder;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  const section = el('div',undefined,'attachments row');
+  section.append(link);
+  card.append(section);
+}
 function filesFor(index) {
   return attachments[index] || [];
 }
@@ -208,6 +234,13 @@ async function saveAttachments(index, transform, message) {
   try {
     const current = online ? attachments : JSON.parse(localStorage.getItem(attachmentKey)) || {};
     const next = {...current, [index]: transform(current[index] || [])};
+    const files = Object.values(next).flat();
+    const byteSize = file => file.data.length * 3 / 4 - (file.data.endsWith("==") ? 2 : file.data.endsWith("=") ? 1 : 0);
+    if (files.some(file => byteSize(file) > 10 * 1024 * 1024) || files.reduce((sum,file) => sum + byteSize(file),0) > 20 * 1024 * 1024) {
+      $('attachmentStatus').textContent = '파일당 10MB, 자료실 전체 20MB까지 첨부할 수 있습니다.';
+      return false;
+    }
+    $('attachmentStatus').textContent = '첨부파일을 저장하는 중입니다…';
     await storeSection("attachments", attachmentKey, next);
     attachments = next;
     render();
@@ -216,13 +249,14 @@ async function saveAttachments(index, transform, message) {
     return true;
   } catch (error) {
     $('attachmentStatus').textContent = error.name === 'QuotaExceededError'
-      ? '브라우저의 저장 공간이 부족합니다. 작은 파일을 선택하거나 기존 첨부파일을 삭제해 주세요.'
+      ? (online ? '파일당 10MB, 자료실 전체 20MB까지 첨부할 수 있습니다.' : '브라우저 저장 공간이 부족합니다. 배포 사이트에서 계정으로 접속해 파일을 올려 주세요.')
       : '첨부파일을 저장하지 못했습니다. 다시 시도해 주세요.';
     return false;
   }
 }
 
 function readAttachment(file) {
+  if (file.size > 10 * 1024 * 1024) return Promise.reject(new Error('파일당 최대 10MB까지 첨부할 수 있습니다.'));
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve({id: uid(), name: file.name, data: reader.result.split(',')[1]});
@@ -289,7 +323,7 @@ $('attachmentAdd').addEventListener('click', async () => {
     const added = await Promise.all(files.map(readAttachment));
     if (await saveAttachments(index, previous => [...previous, ...added], '파일 ' + added.length + '개를 추가했습니다.') && resourceChoice.value === index) upload.value = '';
   } catch {
-    $('attachmentStatus').textContent = '선택한 파일을 읽지 못했습니다.';
+    $('attachmentStatus').textContent = '파일당 10MB 이하의 파일을 선택해 주세요. 파일을 읽지 못했다면 다시 선택해 주세요.';
   } finally {
     add.disabled = false;
   }
